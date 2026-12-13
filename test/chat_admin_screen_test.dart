@@ -1,21 +1,21 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' as material;
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:home/features/chat/presentation/screens/chat_admin_screen.dart';
-import 'package:home/features/chat/presentation/widgets/chat_bubble.dart';
+import 'package:m_yummy/features/chat/presentation/screens/chat_admin_screen.dart';
+import 'package:m_yummy/features/chat/presentation/widgets/chat_bubble.dart';
 
 void main() {
   testWidgets('ChatAdminScreen renders header, initial messages, and input bar',
       (WidgetTester tester) async {
     await tester.pumpWidget(
-      const MaterialApp(
+      const material.MaterialApp(
         home: ChatAdminScreen(),
       ),
     );
 
     // Verify title and header back button
     expect(find.text('Chat dengan Admin'), findsOneWidget);
-    expect(find.byIcon(Icons.arrow_back), findsOneWidget);
+    expect(find.byIcon(material.Icons.arrow_back), findsOneWidget);
 
     // Verify initial messages
     expect(
@@ -42,12 +42,12 @@ void main() {
 
     // Verify input bar elements
     expect(find.text('Ketik Pesan...'), findsOneWidget);
-    expect(find.byIcon(Icons.attach_file), findsOneWidget);
-    expect(find.byIcon(Icons.send_outlined), findsOneWidget);
+    expect(find.byIcon(material.Icons.attach_file), findsOneWidget);
+    expect(find.byIcon(material.Icons.send_outlined), findsOneWidget);
 
     // Enter new text and send
-    await tester.enterText(find.byType(TextField), 'Siap kak!');
-    await tester.tap(find.byIcon(Icons.send_outlined));
+    await tester.enterText(find.byType(material.TextField), 'Siap kak!');
+    await tester.tap(find.byIcon(material.Icons.send_outlined));
     await tester.pump();
 
     // Verify the sent message appears

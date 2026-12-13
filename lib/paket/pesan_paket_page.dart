@@ -1,5 +1,6 @@
 
 import 'package:flutter/material.dart';
+import '../features/profile/data/services/alamat_file_service.dart';
 import 'jadwal_pengantaran_page.dart';
 
 class PesanPaketPage extends StatefulWidget {
@@ -17,6 +18,22 @@ class _PesanPaketPageState extends State<PesanPaketPage> {
 
   final TextEditingController alamatController =
       TextEditingController();
+
+  @override
+  void initState() {
+    super.initState();
+    _loadDefaultAddress();
+  }
+
+  Future<void> _loadDefaultAddress() async {
+    try {
+      final primary = await AlamatFileService.getPrimaryAlamat();
+      if (!mounted || primary == null) return;
+      if (alamatController.text.trim().isEmpty) {
+        alamatController.text = primary.alamatLengkap;
+      }
+    } catch (_) {}
+  }
 
   @override
   void dispose() {

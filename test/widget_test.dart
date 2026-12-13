@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:home/main.dart';
+import 'package:m_yummy/main.dart';
 
 void main() {
   testWidgets('App should render full-screen SplashScreen on startup',

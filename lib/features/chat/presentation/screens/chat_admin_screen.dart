@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 
 import '../../../../core/constants/app_colors.dart';
 import '../../data/models/chat_message.dart';
+import '../../data/services/chat_file_service.dart';
 import '../widgets/chat_bubble.dart';
 
 /// Halaman "Chat dengan Admin"
@@ -26,9 +27,8 @@ class _ChatAdminScreenState extends State<ChatAdminScreen> {
   final ScrollController _scrollController = ScrollController();
   final FocusNode _focusNode = FocusNode();
 
-  // Daftar pesan awal persis sesuai referensi desain
-  final List<ChatMessage> _messages = [
-    const ChatMessage(
+  static const List<ChatMessage> _defaultMessages = [
+    ChatMessage(
       id: '1',
       text:
           'Halo kak, besok saya sedang tidak ada di kos. Apakah makanan bisa dititipkan ke penjaga kos?',
@@ -36,7 +36,7 @@ class _ChatAdminScreenState extends State<ChatAdminScreen> {
       isSender: true,
       isRead: true,
     ),
-    const ChatMessage(
+    ChatMessage(
       id: '2',
       text:
           'Bisa Kak. Diinformasikan tempat penitipannya saja agar kami sampaikan pada bagian pengantaran.😊',
@@ -44,7 +44,7 @@ class _ChatAdminScreenState extends State<ChatAdminScreen> {
       isSender: false,
       isRead: true,
     ),
-    const ChatMessage(
+    ChatMessage(
       id: '3',
       text: 'Ada di sebelah kiri pintu masuk kak, terimakasih banyak ya!',
       time: '10.00',
@@ -52,6 +52,49 @@ class _ChatAdminScreenState extends State<ChatAdminScreen> {
       isRead: true,
     ),
   ];
+
+  // Daftar pesan awal persis sesuai referensi desain
+  final List<ChatMessage> _messages = List<ChatMessage>.from(_defaultMessages);
+
+  @override
+  void initState() {
+    super.initState();
+    _loadPersistedChat();
+  }
+
+  Future<void> _loadPersistedChat() async {
+    try {
+      final saved = await ChatFileService.loadMessages();
+      if (!mounted || saved.isEmpty) return;
+      setState(() {
+        _messages
+          ..clear()
+          ..addAll(saved);
+      });
+      _scrollToBottom();
+    } catch (_) {}
+  }
+
+  Future<void> _persistMessages() async {
+    try {
+      await ChatFileService.saveMessages(_messages);
+    } catch (_) {}
+  }
+
+  Future<void> _resetChatHistory() async {
+    try {
+      await ChatFileService.clearMessages();
+    } catch (_) {}
+    if (!mounted) return;
+    setState(() {
+      _messages
+        ..clear()
+        ..addAll(_defaultMessages);
+    });
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Riwayat chat di file lokal telah direset.')),
+    );
+  }
 
   @override
   void dispose() {
@@ -85,6 +128,7 @@ class _ChatAdminScreenState extends State<ChatAdminScreen> {
 
     _messageController.clear();
     _scrollToBottom();
+    _persistMessages();
 
     // Simulasi balasan otomatis dari admin
     _simulateAdminReply(text);
@@ -127,6 +171,7 @@ class _ChatAdminScreenState extends State<ChatAdminScreen> {
       });
 
       _scrollToBottom();
+      _persistMessages();
     });
   }
 
@@ -267,14 +312,27 @@ class _ChatAdminScreenState extends State<ChatAdminScreen> {
                   const SizedBox(height: 16),
 
                   // Judul Layar
-                  const Text(
-                    'Chat dengan Admin',
-                    style: TextStyle(
-                      fontSize: 27,
-                      fontWeight: FontWeight.bold,
-                      color: Color(0xFF000000),
-                      letterSpacing: -0.5,
-                    ),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      const Text(
+                        'Chat dengan Admin',
+                        style: TextStyle(
+                          fontSize: 27,
+                          fontWeight: FontWeight.bold,
+                          color: Color(0xFF000000),
+                          letterSpacing: -0.5,
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: 'Reset riwayat chat',
+                        onPressed: _resetChatHistory,
+                        icon: const Icon(
+                          Icons.delete_sweep_outlined,
+                          color: Colors.grey,
+                        ),
+                      ),
+                    ],
                   ),
                   const SizedBox(height: 18),
                 ],

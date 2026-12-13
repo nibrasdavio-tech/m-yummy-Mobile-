@@ -9,13 +9,20 @@ import 'core/theme/app_theme.dart';
 import 'features/splash/presentation/screens/splash_screen.dart';
 import 'features/detail_paket/presentation/screens/detail_pesanan_page.dart';
 import 'features/chat/presentation/screens/chat_admin_screen.dart';
+import 'features/profile/data/models/user_profile_model.dart';
+import 'features/profile/data/services/profile_file_service.dart';
+import 'features/profile/presentation/screens/alamat_saya_page.dart';
 import 'paket/detail_paket_mingguan_page.dart';
+import 'pesanan_data.dart';
 import 'screens/rating_page.dart';
 import 'services/pesanan_firestore_service.dart';
 import 'firebase_options.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  try {
+    await PesananData.loadFromFile();
+  } catch (_) {}
 
   await Firebase.initializeApp(
     options: DefaultFirebaseOptions.currentPlatform,
@@ -116,11 +123,24 @@ class HomePage extends StatefulWidget {
 
 class _HomePageState extends State<HomePage> {
   late int selectedIndex;
+  UserProfileModel _userProfile = UserProfileModel.defaultProfile;
 
   @override
   void initState() {
     super.initState();
     selectedIndex = widget.initialTab;
+    _loadInternalStorageData();
+  }
+
+  Future<void> _loadInternalStorageData() async {
+    try {
+      final profile = await ProfileFileService.readProfile();
+      await PesananData.loadFromFile();
+      if (!mounted) return;
+      setState(() {
+        _userProfile = profile;
+      });
+    } catch (_) {}
   }
 
   final List<String> pageTitles = [
@@ -528,10 +548,10 @@ class _HomePageState extends State<HomePage> {
         const SizedBox(height: 10),
         Row(
           children: [
-            const Expanded(
+            Expanded(
               child: Text(
-                'Halo, Aya👋🏻',
-                style: TextStyle(
+                'Halo, ${_userProfile.nama}👋🏻',
+                style: const TextStyle(
                   fontSize: 20,
                   fontWeight: FontWeight.w800,
                 ),
@@ -968,6 +988,14 @@ class _HomePageState extends State<HomePage> {
 
   // READ: Mengambil data pesanan dari Firestore.
   Widget _buildPesananPage() {
+    if (Firebase.apps.isEmpty) {
+      return _buildSimplePage(
+        'Pesanan Saya',
+        'Belum ada pesanan yang tersimpan.',
+        Icons.receipt_long_rounded,
+      );
+    }
+
     final pesananService = PesananFirestoreService();
 
     return StreamBuilder<QuerySnapshot>(
@@ -1384,25 +1412,25 @@ class _HomePageState extends State<HomePage> {
                     ),
                   ),
                   const SizedBox(height: 12),
-                  const Text(
-                    'Aya',
-                    style: TextStyle(
+                  Text(
+                    _userProfile.nama,
+                    style: const TextStyle(
                       fontSize: 18,
                       fontWeight: FontWeight.bold,
                     ),
                   ),
                   const SizedBox(height: 5),
-                  const Text(
-                    'ayatam@gmail.com',
-                    style: TextStyle(
+                  Text(
+                    _userProfile.email,
+                    style: const TextStyle(
                       fontSize: 12,
                       color: Colors.grey,
                     ),
                   ),
                   const SizedBox(height: 3),
-                  const Text(
-                    '0812 3456 7890',
-                    style: TextStyle(
+                  Text(
+                    _userProfile.telepon,
+                    style: const TextStyle(
                       fontSize: 12,
                       color: Colors.grey,
                     ),
@@ -1417,18 +1445,17 @@ class _HomePageState extends State<HomePage> {
             _profileMenuItem(
               Icons.person_outline,
               'Informasi Pribadi',
-              () => _showProfileDialog(
-                'Informasi Pribadi',
-                'Informasi pribadi pengguna.',
-              ),
+              _showEditProfileDialog,
             ),
 
             _profileMenuItem(
               Icons.location_on_outlined,
               'Alamat Saya',
-              () => _showProfileDialog(
-                'Alamat Saya',
-                'Pengaturan alamat pengantaran.',
+              () => Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => const AlamatSayaPage(),
+                ),
               ),
             ),
 
@@ -1564,6 +1591,21 @@ class _HomePageState extends State<HomePage> {
             child: const Text('Tutup'),
           ),
         ],
+      ),
+    );
+  }
+
+  Future<void> _showEditProfileDialog() async {
+    final result = await showDialog<UserProfileModel>(
+      context: context,
+      builder: (_) => _EditProfileDialog(initialProfile: _userProfile),
+    );
+
+    if (result == null || !mounted) return;
+    setState(() => _userProfile = result);
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Data profil diperbarui di file lokal.'),
       ),
     );
   }
@@ -1790,6 +1832,108 @@ class _HomePageState extends State<HomePage> {
           ],
         ),
       ),
+    );
+  }
+}
+
+class _EditProfileDialog extends StatefulWidget {
+  final UserProfileModel initialProfile;
+
+  const _EditProfileDialog({required this.initialProfile});
+
+  @override
+  State<_EditProfileDialog> createState() => _EditProfileDialogState();
+}
+
+class _EditProfileDialogState extends State<_EditProfileDialog> {
+  final _formKey = GlobalKey<FormState>();
+  late final TextEditingController _namaController;
+  late final TextEditingController _emailController;
+  late final TextEditingController _teleponController;
+
+  @override
+  void initState() {
+    super.initState();
+    _namaController = TextEditingController(text: widget.initialProfile.nama);
+    _emailController = TextEditingController(text: widget.initialProfile.email);
+    _teleponController = TextEditingController(
+      text: widget.initialProfile.telepon,
+    );
+  }
+
+  @override
+  void dispose() {
+    _namaController.dispose();
+    _emailController.dispose();
+    _teleponController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Informasi Pribadi'),
+      content: Form(
+        key: _formKey,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextFormField(
+                controller: _namaController,
+                decoration: const InputDecoration(labelText: 'Nama'),
+                validator: (val) => (val == null || val.trim().isEmpty)
+                    ? 'Nama wajib diisi'
+                    : null,
+              ),
+              const SizedBox(height: 8),
+              TextFormField(
+                controller: _emailController,
+                decoration: const InputDecoration(labelText: 'Email'),
+                validator: (val) => (val == null || val.trim().isEmpty)
+                    ? 'Email wajib diisi'
+                    : null,
+              ),
+              const SizedBox(height: 8),
+              TextFormField(
+                controller: _teleponController,
+                decoration: const InputDecoration(labelText: 'Nomor Telepon'),
+                validator: (val) => (val == null || val.trim().isEmpty)
+                    ? 'Nomor telepon wajib diisi'
+                    : null,
+              ),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () async {
+            final reset = await ProfileFileService.resetProfile();
+            if (!context.mounted) return;
+            Navigator.pop(context, reset);
+          },
+          child: const Text('Reset', style: TextStyle(color: Colors.red)),
+        ),
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Batal'),
+        ),
+        ElevatedButton(
+          onPressed: () async {
+            if (!_formKey.currentState!.validate()) return;
+            final updated = UserProfileModel(
+              nama: _namaController.text.trim(),
+              email: _emailController.text.trim(),
+              telepon: _teleponController.text.trim(),
+            );
+            await ProfileFileService.saveProfile(updated);
+            if (!context.mounted) return;
+            Navigator.pop(context, updated);
+          },
+          child: const Text('Simpan'),
+        ),
+      ],
     );
   }
 }
