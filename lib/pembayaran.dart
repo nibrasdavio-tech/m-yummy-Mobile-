@@ -1,7 +1,9 @@
+
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'pesanan_data.dart';
+import '../services/pesanan_firestore_service.dart';
 
 class Pembayaran extends StatefulWidget {
   final int totalPembayaran;
@@ -23,6 +25,9 @@ class Pembayaran extends StatefulWidget {
 
 class _PembayaranState extends State<Pembayaran> {
   static const Color biru = Color(0xFF2055D6);
+
+  final PesananFirestoreService firestoreService =
+      PesananFirestoreService();
 
   String metodeDipilih = 'Transfer Bank';
 
@@ -70,7 +75,7 @@ class _PembayaranState extends State<Pembayaran> {
   }
 
   // Konfirmasi pembayaran dan menyimpan data pesanan
-  void konfirmasiPembayaran() {
+  Future<void> konfirmasiPembayaran() async {
     if (sedangMemproses) return;
 
     if (buktiPembayaran == null) {
@@ -90,14 +95,39 @@ class _PembayaranState extends State<Pembayaran> {
     });
 
     try {
-      // Menyimpan informasi pesanan
+      // Menyimpan data pesanan ke Firebase Firestore
+      await firestoreService.tambahPesanan(
+        data: {
+          'nama_paket': 'Paket Mingguan',
+          'alamat_pengantaran':
+              PesananData.alamatPengantaran,
+          'hari_pengantaran': widget.hariPengantaran,
+          'waktu_pengantaran': widget.waktuPengantaran,
+          'jadwal_pengantaran':
+              PesananData.jadwalPengantaran
+                  .map((item) => Map<String, String>.from(item))
+                  .toList(),
+          'menu_tambahan': widget.menuTambahan
+              .map((item) => Map<String, dynamic>.from(item))
+              .toList(),
+          'total_pembayaran': widget.totalPembayaran,
+          'metode_pembayaran': metodeDipilih,
+          'status': 'Menunggu Konfirmasi',
+        },
+      );
+
+      // Menyimpan informasi pesanan secara lokal
       PesananData.simpanPesanan(
         nama: 'Paket Mingguan',
         hari: widget.hariPengantaran,
         waktu: widget.waktuPengantaran,
+        alamat: PesananData.alamatPengantaran,
+        metode: metodeDipilih,
         tambahan: widget.menuTambahan,
         total: widget.totalPembayaran,
       );
+
+      if (!mounted) return;
 
       // Kembali ke Home dan membuka tab Pesanan
       Navigator.pushNamedAndRemoveUntil(
@@ -106,6 +136,8 @@ class _PembayaranState extends State<Pembayaran> {
         (route) => false,
       );
     } catch (e) {
+      if (!mounted) return;
+
       setState(() {
         sedangMemproses = false;
       });

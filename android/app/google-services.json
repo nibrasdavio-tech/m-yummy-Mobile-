@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "873519434423",
+    "project_id": "myummy-485a0",
+    "storage_bucket": "myummy-485a0.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:873519434423:android:32271fbda88d6e5b2a1b32",
+        "android_client_info": {
+          "package_name": "com.example.home"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyC4ltFziZHiisNQL30qqKfxyqNHsuMhDzw"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

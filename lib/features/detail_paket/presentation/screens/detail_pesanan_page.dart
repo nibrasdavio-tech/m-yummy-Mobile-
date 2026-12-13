@@ -1,47 +1,16 @@
+
 import 'package:flutter/material.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 
 import '../../../chat/presentation/screens/chat_admin_screen.dart';
+import '../../../../services/menu_firestore_service.dart';
 
 const Color biru = Color(0xFF2864F0);
 const Color biruMuda = Color(0xFFF1F6FF);
 const Color teks = Color(0xFF172B4D);
 const Color abu = Color(0xFF718096);
 
-
-// Data makanan
-class Menu {
-  final String nama;
-  final int harga;
-  final String gambar;
-
-  const Menu(this.nama, this.harga, this.gambar);
-}
-
-// Menu makan siang
-const List<Menu> menuSiang = [
-  Menu('Ayam Bakar', 0, 'photo-1546069901-ba9599a7e63c'),
-  Menu('Ayam Teriyaki', 0, 'photo-1547592180-85f173990554'),
-  Menu('Ikan Balado', 0, 'photo-1512621776951-a57141f2eefd'),
-  Menu('Ayam Katsu', 0, 'photo-1626082927389-6cd097cdc6ec'),
-  Menu('Ikan Asam Manis', 0, 'photo-1467003909585-2f8a72700288'),
-];
-
-// Menu makan malam
-const List<Menu> menuMalam = [
-  Menu('Ayam Bakar', 0, 'photo-1546069901-ba9599a7e63c'),
-  Menu('Sate', 0, 'photo-1547592180-85f173990554'),
-  Menu('Ayam Balado', 0, 'photo-1512621776951-a57141f2eefd'),
-  Menu('Ikan Bakar', 0, 'photo-1467003909585-2f8a72700288'),
-];
-
-// Menu tambahan
-const List<Menu> menuTambahan = [
-  Menu('Ayam Katsu', 12000, 'photo-1626082927389-6cd097cdc6ec'),
-  Menu('Ayam Teriyaki', 15000, 'photo-1547592180-85f173990554'),
-  Menu('Ayam Bakar', 15000, 'photo-1546069901-ba9599a7e63c'),
-  Menu('Ikan Asam Manis', 15000, 'photo-1467003909585-2f8a72700288'),
-  Menu('Ikan Balado', 12000, 'photo-1512621776951-a57141f2eefd'),
-];
+final MenuFirestoreService menuService = MenuFirestoreService();
 
 // Format harga ke rupiah
 String rupiah(int angka) {
@@ -279,22 +248,23 @@ class _DetailPesananPageState extends State<DetailPesananPage> {
 
                     const SizedBox(height: 16),
 
-                    // Menu siang
-                    const MenuCarousel(
+                    // Menu makan siang dari Firestore
+                    const SizedBox.shrink(),
+                    MenuCarousel(
                       judul: 'Makan Siang',
                       icon: Icons.wb_sunny,
-                      warna: Color(0xFFFF9800),
-                      daftar: menuSiang,
+                      warna: const Color(0xFFFF9800),
+                      kategori: 'siang',
                     ),
 
                     const SizedBox(height: 16),
 
-                    // Menu malam
-                    const MenuCarousel(
+                    // Menu makan malam dari Firestore
+                    MenuCarousel(
                       judul: 'Makan Malam',
                       icon: Icons.nightlight_round,
-                      warna: Color(0xFF8658F5),
-                      daftar: menuMalam,
+                      warna: const Color(0xFF8658F5),
+                      kategori: 'malam',
                     ),
 
                     const SizedBox(height: 28),
@@ -334,64 +304,106 @@ class _DetailPesananPageState extends State<DetailPesananPage> {
 
                     const SizedBox(height: 14),
 
-                    SizedBox(
-                      height: 180,
-                      child: ListView.builder(
-                        scrollDirection: Axis.horizontal,
-                        itemCount: menuTambahan.length,
-                        itemBuilder: (context, index) {
-                          final menu = menuTambahan[index];
+                    // Data menu tambahan dari Firestore
+                    StreamBuilder<QuerySnapshot>(
+                      stream: menuService.ambilMenu(),
+                      builder: (context, snapshot) {
+                        if (snapshot.hasError) {
+                          return const Text(
+                            'Gagal mengambil data menu tambahan.',
+                          );
+                        }
 
-                          return Container(
-                            width: 145,
-                            margin:
-                                const EdgeInsets.only(right: 12),
-                            padding: const EdgeInsets.all(9),
-                            decoration: BoxDecoration(
-                              color: Colors.white,
-                              border: Border.all(
-                                color: const Color(0xFFE1E9F3),
-                              ),
-                              borderRadius:
-                                  BorderRadius.circular(14),
-                            ),
-                            child: Column(
-                              crossAxisAlignment:
-                                  CrossAxisAlignment.start,
-                              children: [
-                                FotoMakanan(
-                                  gambar: menu.gambar,
-                                  tinggi: 90,
-                                ),
-
-                                const SizedBox(height: 8),
-
-                                Text(
-                                  menu.nama,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.bold,
-                                    color: teks,
-                                  ),
-                                ),
-
-                                const SizedBox(height: 5),
-
-                                Text(
-                                  rupiah(menu.harga),
-                                  style: const TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w600,
-                                    color: biru,
-                                  ),
-                                ),
-                              ],
+                        if (snapshot.connectionState ==
+                            ConnectionState.waiting) {
+                          return const SizedBox(
+                            height: 180,
+                            child: Center(
+                              child: CircularProgressIndicator(),
                             ),
                           );
-                        },
-                      ),
+                        }
+
+                        final daftar = snapshot.data!.docs.where((doc) {
+                          final data =
+                              doc.data() as Map<String, dynamic>;
+                          return data['kategori'] == 'tambahan';
+                        }).toList();
+
+                        if (daftar.isEmpty) {
+                          return const SizedBox(
+                            height: 100,
+                            child: Center(
+                              child: Text('Belum ada menu tambahan.'),
+                            ),
+                          );
+                        }
+
+                        return SizedBox(
+                          height: 180,
+                          child: ListView.builder(
+                            scrollDirection: Axis.horizontal,
+                            itemCount: daftar.length,
+                            itemBuilder: (context, index) {
+                              final data = daftar[index].data()
+                                  as Map<String, dynamic>;
+
+                              final harga = int.tryParse(
+                                    '${data['harga'] ?? 0}',
+                                  ) ??
+                                  0;
+
+                              return Container(
+                                width: 145,
+                                margin: const EdgeInsets.only(right: 12),
+                                padding: const EdgeInsets.all(9),
+                                decoration: BoxDecoration(
+                                  color: Colors.white,
+                                  border: Border.all(
+                                    color: const Color(0xFFE1E9F3),
+                                  ),
+                                  borderRadius:
+                                      BorderRadius.circular(14),
+                                ),
+                                child: Column(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.start,
+                                  children: [
+                                    FotoMakanan(
+                                      gambar: data['gambar'] ?? '',
+                                      tinggi: 90,
+                                    ),
+
+                                    const SizedBox(height: 8),
+
+                                    Text(
+                                      data['nama_menu'] ?? '',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.bold,
+                                        color: teks,
+                                      ),
+                                    ),
+
+                                    const SizedBox(height: 5),
+
+                                    Text(
+                                      rupiah(harga),
+                                      style: const TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w600,
+                                        color: biru,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              );
+                            },
+                          ),
+                        );
+                      },
                     ),
 
                     const SizedBox(height: 24),
@@ -441,8 +453,7 @@ class _DetailPesananPageState extends State<DetailPesananPage> {
                     ),
                   ),
                   child: const Row(
-                    mainAxisAlignment:
-                        MainAxisAlignment.spaceBetween,
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
                       Text(
                         'Pilih Menu & Atur Pesanan',
@@ -504,19 +515,19 @@ class _DetailPesananPageState extends State<DetailPesananPage> {
   }
 }
 
-// Tampilan menu siang dan malam
+// Tampilan menu siang dan malam dari Firestore
 class MenuCarousel extends StatelessWidget {
   final String judul;
   final IconData icon;
   final Color warna;
-  final List<Menu> daftar;
+  final String kategori;
 
   const MenuCarousel({
     super.key,
     required this.judul,
     required this.icon,
     required this.warna,
-    required this.daftar,
+    required this.kategori,
   });
 
   @override
@@ -557,40 +568,71 @@ class MenuCarousel extends StatelessWidget {
 
           SizedBox(
             height: 125,
-            child: ListView.builder(
-              scrollDirection: Axis.horizontal,
-              itemCount: daftar.length,
-              itemBuilder: (context, index) {
-                final menu = daftar[index];
+            child: StreamBuilder<QuerySnapshot>(
+              stream: menuService.ambilMenu(),
+              builder: (context, snapshot) {
+                if (snapshot.hasError) {
+                  return const Center(
+                    child: Text('Gagal mengambil data menu'),
+                  );
+                }
 
-                return SizedBox(
-                  width: 126,
-                  child: Padding(
-                    padding: const EdgeInsets.only(right: 12),
-                    child: Column(
-                      crossAxisAlignment:
-                          CrossAxisAlignment.start,
-                      children: [
-                        FotoMakanan(
-                          gambar: menu.gambar,
-                          tinggi: 85,
+                if (snapshot.connectionState ==
+                    ConnectionState.waiting) {
+                  return const Center(
+                    child: CircularProgressIndicator(),
+                  );
+                }
+
+                final daftar = snapshot.data!.docs.where((doc) {
+                  final data =
+                      doc.data() as Map<String, dynamic>;
+                  return data['kategori'] == kategori;
+                }).toList();
+
+                if (daftar.isEmpty) {
+                  return const Center(
+                    child: Text('Belum ada menu'),
+                  );
+                }
+
+                return ListView.builder(
+                  scrollDirection: Axis.horizontal,
+                  itemCount: daftar.length,
+                  itemBuilder: (context, index) {
+                    final data = daftar[index].data()
+                        as Map<String, dynamic>;
+
+                    return SizedBox(
+                      width: 126,
+                      child: Padding(
+                        padding: const EdgeInsets.only(right: 12),
+                        child: Column(
+                          crossAxisAlignment:
+                              CrossAxisAlignment.start,
+                          children: [
+                            FotoMakanan(
+                              gambar: data['gambar'] ?? '',
+                              tinggi: 85,
+                            ),
+
+                            const SizedBox(height: 7),
+
+                            Text(
+                              data['nama_menu'] ?? '',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                color: teks,
+                              ),
+                            ),
+                          ],
                         ),
-
-                        const SizedBox(height: 7),
-
-                        Text(
-                          menu.nama,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                            color: teks,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
+                      ),
+                    );
+                  },
                 );
               },
             ),
@@ -659,9 +701,7 @@ class NavigasiItem extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       children: [
         Icon(icon, color: warna, size: 24),
-
         const SizedBox(height: 4),
-
         Text(
           label,
           style: TextStyle(

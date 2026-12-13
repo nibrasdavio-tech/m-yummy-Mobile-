@@ -1,17 +1,25 @@
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:device_preview/device_preview.dart';
+import 'package:firebase_core/firebase_core.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
+
 import 'core/theme/app_theme.dart';
 import 'features/splash/presentation/screens/splash_screen.dart';
 import 'features/detail_paket/presentation/screens/detail_pesanan_page.dart';
 import 'features/chat/presentation/screens/chat_admin_screen.dart';
 import 'paket/detail_paket_mingguan_page.dart';
 import 'screens/rating_page.dart';
-import 'pesanan_data.dart';
+import 'services/pesanan_firestore_service.dart';
+import 'firebase_options.dart';
 
-
-void main() {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+
+  await Firebase.initializeApp(
+    options: DefaultFirebaseOptions.currentPlatform,
+  );
 
   SystemChrome.setPreferredOrientations([
     DeviceOrientation.portraitUp,
@@ -34,7 +42,6 @@ void main() {
   );
 }
 
-
 const Color primaryBlue = Color(0xFF1748D8);
 const Color lightBlue = Color(0xFF7898D1);
 const Color backgroundColor = Color(0xFFF8F9FC);
@@ -44,21 +51,19 @@ class MyummyApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-
-return MaterialApp(
-  useInheritedMediaQuery: true,
-  locale: DevicePreview.locale(context),
-  builder: DevicePreview.appBuilder,
-  debugShowCheckedModeBanner: false,
-  title: 'myummy',
-  theme: AppTheme.lightTheme,
-  home: const SplashScreen(),
-  routes: {
-    '/home-pesanan': (context) =>
-        const HomePage(initialTab: 2),
-  },
-);
-
+    return MaterialApp(
+      useInheritedMediaQuery: true,
+      locale: DevicePreview.locale(context),
+      builder: DevicePreview.appBuilder,
+      debugShowCheckedModeBanner: false,
+      title: 'myummy',
+      theme: AppTheme.lightTheme,
+      home: const SplashScreen(),
+      routes: {
+        '/home-pesanan': (context) =>
+            const HomePage(initialTab: 2),
+      },
+    );
   }
 }
 
@@ -400,24 +405,24 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
-@override
-Widget build(BuildContext context) {
-  return Scaffold(
-    backgroundColor: Colors.white,
-    body: SafeArea(
-      child: IndexedStack(
-        index: selectedIndex,
-        children: [
-          _buildHome(),
-          _buildPackagePage(),
-          _buildPesananPage(),
-          _buildProfilePage(),
-        ],
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: Colors.white,
+      body: SafeArea(
+        child: IndexedStack(
+          index: selectedIndex,
+          children: [
+            _buildHome(),
+            _buildPackagePage(),
+            _buildPesananPage(),
+            _buildProfilePage(),
+          ],
+        ),
       ),
-    ),
-    bottomNavigationBar: _buildBottomNavigation(),
-  );
-}
+      bottomNavigationBar: _buildBottomNavigation(),
+    );
+  }
 
   Widget _buildHome() {
     return SingleChildScrollView(
@@ -827,267 +832,516 @@ Widget build(BuildContext context) {
     );
   }
 
-Widget _buildPesananPage() {
-  if (!PesananData.adaPesanan) {
-    return _buildSimplePage(
-      'Pesanan Saya',
-      'Pesanan makanan kamu akan tampil di sini.',
-      Icons.receipt_long_rounded,
-    );
+  // FORMAT RUPIAH
+  String _formatRupiah(dynamic nominal) {
+    final angka = nominal is num ? nominal.toInt() : 0;
+
+    return 'Rp ${angka.toString().replaceAllMapped(
+      RegExp(r'\B(?=(\d{3})+(?!\d))'),
+      (match) => '.',
+    )}';
   }
 
-  return SafeArea(
-    child: SingleChildScrollView(
-      padding: const EdgeInsets.all(20),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Text(
-            'Pesanan Saya',
-            style: TextStyle(
-              fontSize: 22,
-              fontWeight: FontWeight.bold,
+  // UPDATE: Mengubah alamat pengantaran pesanan di Firestore.
+  Future<void> _ubahAlamat(
+    String id,
+    String alamatLama,
+  ) async {
+    final controller = TextEditingController(text: alamatLama);
+
+    final alamatBaru = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) {
+        return AlertDialog(
+          title: const Text('Ubah Alamat Pengantaran'),
+          content: TextField(
+            controller: controller,
+            maxLines: 3,
+            decoration: const InputDecoration(
+              labelText: 'Alamat Pengantaran',
+              border: OutlineInputBorder(),
             ),
           ),
-
-          const SizedBox(height: 18),
-
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: const Color(0xFFE7ECFF),
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(
-                color: const Color(0xFFD2DCFF),
-              ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('Batal'),
             ),
+            ElevatedButton(
+              onPressed: () {
+                if (controller.text.trim().isEmpty) {
+                  return;
+                }
+
+                Navigator.pop(
+                  dialogContext,
+                  controller.text.trim(),
+                );
+              },
+              child: const Text('Simpan'),
+            ),
+          ],
+        );
+      },
+    );
+
+    controller.dispose();
+
+    if (alamatBaru == null) return;
+
+    try {
+      await PesananFirestoreService().ubahPesanan(
+        id: id,
+        data: {
+          'alamat_pengantaran': alamatBaru,
+        },
+      );
+
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Pesanan berhasil diperbarui.'),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Gagal memperbarui pesanan: $e'),
+        ),
+      );
+    }
+  }
+
+  // DELETE: Menghapus pesanan dari Firestore.
+  Future<void> _hapusPesanan(String id) async {
+    final konfirmasi = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) {
+        return AlertDialog(
+          title: const Text('Hapus Pesanan'),
+          content: const Text(
+            'Apakah kamu yakin ingin menghapus pesanan ini?',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text('Batal'),
+            ),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: Colors.red,
+                foregroundColor: Colors.white,
+              ),
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: const Text('Hapus'),
+            ),
+          ],
+        );
+      },
+    );
+
+    if (konfirmasi != true) return;
+
+    try {
+      await PesananFirestoreService().hapusPesanan(id);
+
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Pesanan berhasil dihapus.'),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Gagal menghapus pesanan: $e'),
+        ),
+      );
+    }
+  }
+
+  // READ: Mengambil data pesanan dari Firestore.
+  Widget _buildPesananPage() {
+    final pesananService = PesananFirestoreService();
+
+    return StreamBuilder<QuerySnapshot>(
+      stream: pesananService.ambilPesanan(),
+      builder: (context, snapshot) {
+        if (snapshot.hasError) {
+          return const Center(
+            child: Text(
+              'Gagal mengambil data pesanan dari Firebase.',
+            ),
+          );
+        }
+
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return const Center(
+            child: CircularProgressIndicator(
+              color: primaryBlue,
+            ),
+          );
+        }
+
+        final dokumen = snapshot.data?.docs ?? [];
+
+        if (dokumen.isEmpty) {
+          return _buildSimplePage(
+            'Pesanan Saya',
+            'Belum ada pesanan yang tersimpan.',
+            Icons.receipt_long_rounded,
+          );
+        }
+
+        return SafeArea(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(20),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                // JUDUL PAKET
-                Row(
-                  children: [
-                    const CircleAvatar(
-                      backgroundColor: Colors.white,
-                      child: Icon(
-                        Icons.restaurant,
-                        color: primaryBlue,
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Text(
-                        PesananData.namaPaket,
-                        style: const TextStyle(
-                          fontWeight: FontWeight.bold,
-                          fontSize: 16,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-
-                const Divider(height: 28),
-
                 const Text(
-                  'Jadwal Pengantaran',
+                  'Pesanan Saya',
                   style: TextStyle(
+                    fontSize: 22,
                     fontWeight: FontWeight.bold,
-                    fontSize: 12,
                   ),
                 ),
-
-                const SizedBox(height: 12),
-
-                if (PesananData.jadwalPengantaran.isNotEmpty)
-                  ...PesananData.jadwalPengantaran.map((jadwal) {
-                    return Padding(
-                      padding: const EdgeInsets.only(bottom: 14),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            jadwal['hari'] ?? '-',
-                            style: const TextStyle(
-                              fontWeight: FontWeight.bold,
-                              fontSize: 12,
-                            ),
-                          ),
-
-                          const SizedBox(height: 6),
-
-                          Row(
-                            children: [
-                              const Icon(
-                                Icons.circle,
-                                size: 7,
-                                color: Color(0xFF6486F5),
-                              ),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: Text(
-                                  'Makan 1: ${jadwal['makan1'] ?? '-'}',
-                                  style: const TextStyle(fontSize: 12),
-                                ),
-                              ),
-                            ],
-                          ),
-
-                          const SizedBox(height: 5),
-
-                          Row(
-                            children: [
-                              const Icon(
-                                Icons.circle,
-                                size: 7,
-                                color: Color(0xFF6486F5),
-                              ),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: Text(
-                                  'Makan 2: ${jadwal['makan2'] ?? '-'}',
-                                  style: const TextStyle(fontSize: 12),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ],
-                      ),
-                    );
-                  })
-                else ...[
-                  Text(
-                    'Hari: ${PesananData.hariPengantaran.isNotEmpty ? PesananData.hariPengantaran : "-"}',
-                    style: const TextStyle(fontSize: 12),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    'Waktu: ${PesananData.waktuPengantaran.isNotEmpty ? PesananData.waktuPengantaran : "-"}',
-                    style: const TextStyle(fontSize: 12),
-                  ),
-                ],
-
-                const SizedBox(height: 8),
-
-                const Text(
-                  'Menu Tambahan',
-                  style: TextStyle(
-                    fontWeight: FontWeight.bold,
-                    fontSize: 12,
-                  ),
-                ),
-
-                const SizedBox(height: 8),
-
-                if (PesananData.menuTambahan.isEmpty)
-                  const Text(
-                    'Tidak ada menu tambahan.',
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: Colors.grey,
-                    ),
-                  )
-                else
-                  ...PesananData.menuTambahan.map((item) {
-                    final nama = item['nama'] ?? '';
-                    final jumlah = item['jumlah'] ?? 0;
-                    final harga = item['harga'] as int? ?? 0;
-
-                    final subtotal = harga * (jumlah as int);
-
-                    return Padding(
-                      padding: const EdgeInsets.only(bottom: 6),
-                      child: Row(
-                        mainAxisAlignment:
-                            MainAxisAlignment.spaceBetween,
-                        children: [
-                          Expanded(
-                            child: Text(
-                              '$nama ($jumlah porsi)',
-                              style: const TextStyle(fontSize: 12),
-                            ),
-                          ),
-                          Text(
-                            'Rp ${subtotal.toString().replaceAllMapped(
-                              RegExp(r'\B(?=(\d{3})+(?!\d))'),
-                              (match) => '.',
-                            )}',
-                            style: const TextStyle(fontSize: 12),
-                          ),
-                        ],
-                      ),
-                    );
-                  }),
-
-                const Divider(height: 24),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    const Text(
-                      'Total Pembayaran',
-                      style: TextStyle(
-                        fontWeight: FontWeight.bold,
-                        fontSize: 13,
-                      ),
-                    ),
-                    Text(
-                      'Rp ${PesananData.totalPembayaran.toString().replaceAllMapped(
-                        RegExp(r'\B(?=(\d{3})+(?!\d))'),
-                        (match) => '.',
-                      )}',
-                      style: const TextStyle(
-                        color: primaryBlue,
-                        fontWeight: FontWeight.bold,
-                        fontSize: 15,
-                      ),
-                    ),
-                  ],
-                ),
-
                 const SizedBox(height: 18),
-                SizedBox(
-                  width: double.infinity,
-                  height: 45,
-                  child: OutlinedButton.icon(
-                    onPressed: () {
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) => const RatingPage(),
+
+                ...dokumen.map((doc) {
+                  final data =
+                      doc.data() as Map<String, dynamic>;
+
+                  final namaPaket =
+                      data['nama_paket'] ??
+                          'Paket tidak diketahui';
+                  final status =
+                      data['status'] ??
+                          'Menunggu Konfirmasi';
+                  final alamat =
+                      data['alamat_pengantaran'] ?? '-';
+                  final total =
+                      data['total_pembayaran'] ?? 0;
+
+                  final jadwal =
+                      (data['jadwal_pengantaran']
+                              as List<dynamic>?) ??
+                          [];
+
+                  final tambahan =
+                      (data['menu_tambahan']
+                              as List<dynamic>?) ??
+                          [];
+
+                  return Container(
+                    width: double.infinity,
+                    margin: const EdgeInsets.only(bottom: 18),
+                    padding: const EdgeInsets.all(16),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFE7ECFF),
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(
+                        color: const Color(0xFFD2DCFF),
+                      ),
+                    ),
+                    child: Column(
+                      crossAxisAlignment:
+                          CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            const CircleAvatar(
+                              backgroundColor: Colors.white,
+                              child: Icon(
+                                Icons.restaurant,
+                                color: primaryBlue,
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Text(
+                                namaPaket.toString(),
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 16,
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
-                      );
-                    },
-                    icon: const Icon(
-                      Icons.star_outline,
-                      color: primaryBlue,
+                        const SizedBox(height: 10),
+                        Text(
+                          'Status: $status',
+                          style: const TextStyle(
+                            color: primaryBlue,
+                            fontWeight: FontWeight.bold,
+                            fontSize: 12,
+                          ),
+                        ),
+                        const Divider(height: 28),
+
+                        const Text(
+                          'Jadwal Pengantaran',
+                          style: TextStyle(
+                            fontWeight: FontWeight.bold,
+                            fontSize: 13,
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+
+                        if (jadwal.isEmpty)
+                          const Text('Jadwal belum tersedia.')
+                        else
+                          ...jadwal.map((item) {
+                            final jadwalItem =
+                                Map<String, dynamic>.from(
+                              item as Map,
+                            );
+
+                            final hari =
+                                jadwalItem['hari'] ?? '-';
+                            final menu1 =
+                                jadwalItem['menu1'] ??
+                                    'Menu belum tersedia';
+                            final menu2 =
+                                jadwalItem['menu2'] ??
+                                    'Menu belum tersedia';
+                            final waktu1 =
+                                jadwalItem['makan1'] ?? '-';
+                            final waktu2 =
+                                jadwalItem['makan2'] ?? '-';
+
+                            return Padding(
+                              padding:
+                                  const EdgeInsets.only(bottom: 12),
+                              child: Column(
+                                crossAxisAlignment:
+                                    CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    hari.toString(),
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.bold,
+                                      fontSize: 12,
+                                    ),
+                                  ),
+                                  Text(
+                                    'Makan 1: $menu1',
+                                    style: const TextStyle(
+                                      fontSize: 12,
+                                    ),
+                                  ),
+                                  Text(
+                                    'Waktu: $waktu1',
+                                    style: const TextStyle(
+                                      fontSize: 11,
+                                      color: Colors.grey,
+                                    ),
+                                  ),
+                                  Text(
+                                    'Makan 2: $menu2',
+                                    style: const TextStyle(
+                                      fontSize: 12,
+                                    ),
+                                  ),
+                                  Text(
+                                    'Waktu: $waktu2',
+                                    style: const TextStyle(
+                                      fontSize: 11,
+                                      color: Colors.grey,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            );
+                          }),
+
+                        const Divider(height: 20),
+                        const Text(
+                          'Alamat Pengantaran',
+                          style: TextStyle(
+                            fontWeight: FontWeight.bold,
+                            fontSize: 12,
+                          ),
+                        ),
+                        const SizedBox(height: 5),
+                        Text(
+                          alamat.toString(),
+                          style: const TextStyle(fontSize: 12),
+                        ),
+                        const Divider(height: 20),
+
+                        const Text(
+                          'Menu Tambahan',
+                          style: TextStyle(
+                            fontWeight: FontWeight.bold,
+                            fontSize: 12,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+
+                        if (tambahan.isEmpty)
+                          const Text(
+                            'Tidak ada menu tambahan.',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: Colors.grey,
+                            ),
+                          )
+                        else
+                          ...tambahan.map((item) {
+                            final tambahanItem =
+                                Map<String, dynamic>.from(
+                              item as Map,
+                            );
+
+                            final nama =
+                                tambahanItem['nama'] ?? '';
+                            final jumlah =
+                                tambahanItem['jumlah'] ?? 0;
+                            final harga =
+                                tambahanItem['harga'] ?? 0;
+
+                            final subtotal =
+                                (jumlah as num) * (harga as num);
+
+                            return Padding(
+                              padding:
+                                  const EdgeInsets.only(bottom: 6),
+                              child: Row(
+                                mainAxisAlignment:
+                                    MainAxisAlignment.spaceBetween,
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      '$nama ($jumlah porsi)',
+                                      style: const TextStyle(
+                                        fontSize: 12,
+                                      ),
+                                    ),
+                                  ),
+                                  Text(
+                                    _formatRupiah(subtotal),
+                                    style: const TextStyle(
+                                      fontSize: 12,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            );
+                          }),
+
+                        const Divider(height: 24),
+                        Row(
+                          mainAxisAlignment:
+                              MainAxisAlignment.spaceBetween,
+                          children: [
+                            const Text(
+                              'Total Pembayaran',
+                              style: TextStyle(
+                                fontWeight: FontWeight.bold,
+                                fontSize: 13,
+                              ),
+                            ),
+                            Text(
+                              _formatRupiah(total),
+                              style: const TextStyle(
+                                color: primaryBlue,
+                                fontWeight: FontWeight.bold,
+                                fontSize: 15,
+                              ),
+                            ),
+                          ],
+                        ),
+
+                        const SizedBox(height: 16),
+
+                        // Tombol UPDATE dan DELETE
+                        Row(
+                          children: [
+                            Expanded(
+                              child: OutlinedButton.icon(
+                                onPressed: () {
+                                  _ubahAlamat(
+                                    doc.id,
+                                    alamat.toString(),
+                                  );
+                                },
+                                icon: const Icon(
+                                  Icons.edit_outlined,
+                                ),
+                                label: const Text('Ubah'),
+                                style: OutlinedButton.styleFrom(
+                                  foregroundColor: primaryBlue,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: ElevatedButton.icon(
+                                onPressed: () {
+                                  _hapusPesanan(doc.id);
+                                },
+                                icon: const Icon(
+                                  Icons.delete_outline,
+                                ),
+                                label: const Text('Hapus'),
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: Colors.red,
+                                  foregroundColor: Colors.white,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+
+                        const SizedBox(height: 8),
+
+                        SizedBox(
+                          width: double.infinity,
+                          height: 42,
+                          child: OutlinedButton.icon(
+                            onPressed: () {
+                              Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (_) =>
+                                      const RatingPage(),
+                                ),
+                              );
+                            },
+                            icon: const Icon(
+                              Icons.star_outline,
+                              color: primaryBlue,
+                            ),
+                            label: const Text(
+                              'Rating & Ulasan',
+                              style: TextStyle(
+                                color: primaryBlue,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
-                    label: const Text(
-                      'Rating & Ulasan',
-                      style: TextStyle(
-                        color: primaryBlue,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                    style: OutlinedButton.styleFrom(
-                      side: const BorderSide(
-                        color: primaryBlue,
-                      ),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                    ),
-                  ),
-                ),
+                  );
+                }),
               ],
             ),
           ),
-        ],
-      ),
-    ),
-  );
-}
+        );
+      },
+    );
+  }
 
+  // HALAMAN PROFIL
   Widget _buildProfilePage() {
     return SafeArea(
       child: SingleChildScrollView(
@@ -1095,135 +1349,161 @@ Widget _buildPesananPage() {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            InkWell(
-              onTap: () => setState(() => selectedIndex = 0),
-              child: const Icon(
-                Icons.arrow_back,
-                color: Colors.orange,
-              ),
-            ),
-            const SizedBox(height: 8),
-            const Text(
-              'Profil',
-              style: TextStyle(
-                fontSize: 23,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-            const SizedBox(height: 18),
-            const Row(
+            Row(
               children: [
-                CircleAvatar(
-                  radius: 32,
-                  backgroundColor: Color(0xFFD9EEE7),
-                  child: Icon(
-                    Icons.person,
-                    size: 42,
-                    color: Color(0xFF287A65),
+                IconButton(
+                  onPressed: () {
+                    setState(() => selectedIndex = 0);
+                  },
+                  icon: const Icon(
+                    Icons.arrow_back,
+                    color: Colors.orange,
                   ),
                 ),
-                SizedBox(width: 13),
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Aya',
-                      style: TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                    Text(
-                      'ayatam@gmail.com',
-                      style: TextStyle(fontSize: 9),
-                    ),
-                    Text(
-                      '0812 3456 7890',
-                      style: TextStyle(fontSize: 9),
-                    ),
-                  ],
+                const Text(
+                  'Profil',
+                  style: TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.bold,
+                  ),
                 ),
               ],
             ),
-            const SizedBox(height: 24),
-            Divider(color: Colors.grey.shade300),
+            const SizedBox(height: 25),
+
+            Center(
+              child: Column(
+                children: [
+                  const CircleAvatar(
+                    radius: 45,
+                    backgroundColor: Color(0xFFE7ECFF),
+                    child: Icon(
+                      Icons.person,
+                      size: 50,
+                      color: primaryBlue,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  const Text(
+                    'Aya',
+                    style: TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  const SizedBox(height: 5),
+                  const Text(
+                    'ayatam@gmail.com',
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: Colors.grey,
+                    ),
+                  ),
+                  const SizedBox(height: 3),
+                  const Text(
+                    '0812 3456 7890',
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: Colors.grey,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+
+            const SizedBox(height: 28),
+            const Divider(),
+
             _profileMenuItem(
               Icons.person_outline,
               'Informasi Pribadi',
               () => _showProfileDialog(
                 'Informasi Pribadi',
-                'Nama: Aya\nEmail: ayatam@gmail.com\n'
-                    'Nomor telepon: 0812 3456 7890',
+                'Informasi pribadi pengguna.',
               ),
             ),
+
             _profileMenuItem(
               Icons.location_on_outlined,
               'Alamat Saya',
               () => _showProfileDialog(
                 'Alamat Saya',
-                'Belum ada alamat yang ditambahkan.',
+                'Pengaturan alamat pengantaran.',
               ),
             ),
+
             _profileMenuItem(
-              Icons.credit_card_outlined,
+              Icons.payment_outlined,
               'Metode Pembayaran',
               () => _showProfileDialog(
                 'Metode Pembayaran',
-                'Belum ada metode pembayaran yang ditambahkan.',
+                'Pengaturan metode pembayaran.',
               ),
             ),
+
             _profileMenuItem(
               Icons.notifications_none,
               'Notifikasi',
               () => _showProfileDialog(
                 'Notifikasi',
-                'Pengaturan notifikasi myummy.',
+                'Pengaturan notifikasi.',
               ),
             ),
+
             _profileMenuItem(
               Icons.chat_outlined,
               'Chat dengan Admin',
-              () => Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (_) => const ChatAdminScreen(),
-                ),
-              ),
+              () {
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => const ChatAdminScreen(),
+                  ),
+                );
+              },
             ),
+
             _profileMenuItem(
               Icons.star_outline,
               'Rating & Ulasan',
-              () => Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (_) => const RatingPage(),
-                ),
-              ),
+              () {
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => const RatingPage(),
+                  ),
+                );
+              },
             ),
+
             _profileMenuItem(
               Icons.info_outline,
               'Tentang Aplikasi',
               () => _showProfileDialog(
-                'Tentang myummy',
-                'Aplikasi pemesanan makanan dan paket catering.',
+                'Tentang Aplikasi',
+                "m'Yummy adalah aplikasi pemesanan catering "
+                    'untuk membantu pengguna mendapatkan makanan '
+                    'dengan lebih praktis.',
               ),
             ),
-            const SizedBox(height: 62),
+
+            const SizedBox(height: 28),
+
             SizedBox(
               width: double.infinity,
-              height: 43,
+              height: 45,
               child: ElevatedButton(
                 onPressed: _confirmLogout,
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: const Color(0xFF2148D8),
+                  backgroundColor: primaryBlue,
+                  foregroundColor: Colors.orange,
                   shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(11),
+                    borderRadius: BorderRadius.circular(10),
                   ),
                 ),
                 child: const Text(
                   'Logout',
                   style: TextStyle(
-                    color: Colors.orange,
                     fontWeight: FontWeight.bold,
                   ),
                 ),
@@ -1293,7 +1573,9 @@ Widget _buildPesananPage() {
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: const Text('Logout'),
-        content: const Text('Apakah kamu yakin ingin keluar dari akun?'),
+        content: const Text(
+          'Apakah kamu yakin ingin keluar dari akun?',
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialogContext),

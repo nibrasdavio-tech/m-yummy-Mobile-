@@ -26,9 +26,35 @@ class JadwalPengantaranPage extends StatelessWidget {
     'Jumat, 05 Okt',
   ];
 
+  // DAFTAR MENU PAKET MINGGUAN
+  // Menu sudah ditentukan otomatis untuk setiap hari.
+  final List<Map<String, String>> daftarMenu = const [
+    {
+      'menu1': 'Ayam Bakar',
+      'menu2': 'Ayam Katsu',
+    },
+    {
+      'menu1': 'Ayam Serundeng',
+      'menu2': 'Ayam Teriyaki',
+    },
+    {
+      'menu1': 'Beef Teriyaki',
+      'menu2': 'Ikan Asam Manis',
+    },
+    {
+      'menu1': 'Ikan Balado',
+      'menu2': 'Sate Ayam',
+    },
+    {
+      'menu1': 'Ayam Katsu',
+      'menu2': 'Ayam Bakar',
+    },
+  ];
+
   Widget jadwalMakan({
     required String judul,
     required String waktu,
+    required String namaMenu,
   }) {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -48,11 +74,12 @@ class JadwalPengantaranPage extends StatelessWidget {
                 style: const TextStyle(fontSize: 11),
               ),
               const SizedBox(height: 4),
-              const Text(
-                'Menu paket',
-                style: TextStyle(
-                  fontSize: 11,
-                  color: Colors.black54,
+              Text(
+                namaMenu,
+                style: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: Colors.black87,
                 ),
               ),
             ],
@@ -168,7 +195,10 @@ class JadwalPengantaranPage extends StatelessWidget {
 
                 const SizedBox(height: 20),
 
-                ...hariList.map((hari) {
+                ...hariList.asMap().entries.map((entry) {
+                  final index = entry.key;
+                  final hari = entry.value;
+
                   return Container(
                     margin: const EdgeInsets.only(bottom: 14),
                     padding: const EdgeInsets.all(13),
@@ -193,11 +223,13 @@ class JadwalPengantaranPage extends StatelessWidget {
                         jadwalMakan(
                           judul: 'Makan 1',
                           waktu: makan1,
+                          namaMenu: daftarMenu[index]['menu1']!,
                         ),
                         const SizedBox(height: 20),
                         jadwalMakan(
                           judul: 'Makan 2',
                           waktu: makan2,
+                          namaMenu: daftarMenu[index]['menu2']!,
                         ),
                       ],
                     ),
@@ -214,13 +246,21 @@ class JadwalPengantaranPage extends StatelessWidget {
               height: 44,
               child: ElevatedButton(
                 onPressed: () {
-                  // SIMPAN SELURUH JADWAL PAKET MINGGUAN
+                  // SIMPAN ALAMAT PENGANTARAN
+                  PesananData.alamatPengantaran = alamat;
+
+                  // SIMPAN JADWAL BESERTA NAMA MENU
                   PesananData.jadwalPengantaran =
-                      hariList.map((hari) {
+                      hariList.asMap().entries.map((entry) {
+                    final index = entry.key;
+                    final hari = entry.value;
+
                     return <String, String>{
                       'hari': hari,
                       'makan1': makan1,
                       'makan2': makan2,
+                      'menu1': daftarMenu[index]['menu1']!,
+                      'menu2': daftarMenu[index]['menu2']!,
                     };
                   }).toList();
 
